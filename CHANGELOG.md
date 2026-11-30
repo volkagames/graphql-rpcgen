@@ -44,9 +44,9 @@ hold the exact migration steps; this file holds the motivation. Releases before
   erris 4 / treat 0.28.
 
 ### Changed
-- **Breaking (library API):** the results of `compile`, `compile_str` and
-  `generate_all`, and the report `error::describe` takes, are erris 4's, so a
-  project using the library API moves its `erris` dependency to 4. The README
+- **Breaking (library API):** every `erris::Result` the library returns, and
+  the report `error::describe` takes, are erris 4's, so a project using the
+  library API moves its `erris` dependency to 4. The README
   and the tests target treat 0.28 (erris 4); the generated code is unchanged.
 
 ## 0.16.0 — 2026-11-25
