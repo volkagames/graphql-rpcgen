@@ -886,9 +886,14 @@ impl<'a> Analyzer<'a> {
             ));
             return Vec::new();
         };
-        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        // Each name once: a repeat is refused here, and only its first
+        // occurrence is checked against the registry.
+        let mut unique: Vec<String> = Vec::new();
         for code in &codes {
-            let first = seen.insert(code);
+            let first = !unique.contains(code);
+            if first {
+                unique.push(code.clone());
+            }
             let refusal = match (first, code.as_str()) {
                 (false, _) => " twice",
                 (true, CODE_INTERNAL_ERROR) => {
@@ -905,7 +910,7 @@ impl<'a> Analyzer<'a> {
                 t.position,
             ));
         }
-        codes
+        unique
     }
 
     /// `@message(text:)` on a value of the enum `owner`, which must be an
@@ -3165,8 +3170,9 @@ impl<'a> Analyzer<'a> {
 
     /// `@errorGroup(codes:)` resolved: each name a code of the registry that
     /// reaches the group no other way — not the group's own code, not another
-    /// group's (which comes with that group, by `includes:`), and not one an
-    /// included group holds already. Answers each group's named codes as the
+    /// group's (which comes with that group, by `includes:`). A code an
+    /// included group names too is accepted, as a redundant include is, so
+    /// naming a code in a lower group never breaks a group above it. Answers each group's named codes as the
     /// registry declares them, message and tag included; the registry keeps
     /// listing each once.
     fn check_group_named_codes(
@@ -3176,18 +3182,6 @@ impl<'a> Analyzer<'a> {
         own: &BTreeMap<String, Vec<EnumValue>>,
         registry: &[EnumValue],
     ) -> BTreeMap<String, Vec<EnumValue>> {
-        let declares = |group: &str, code: &str| {
-            let owns = own
-                .get(group)
-                .is_some_and(|values| values.iter().any(|v| v.name == code));
-            // A name refused as no registry code brings nothing, so it never
-            // answers for another group's refusal.
-            let names = registry.iter().any(|v| v.name == code)
-                && groups
-                    .iter()
-                    .any(|g| g.name == group && g.codes.iter().any(|c| c == code));
-            owns || names
-        };
         let mut named = BTreeMap::new();
         for g in groups {
             let included = included_groups(direct, &g.name);
@@ -3201,21 +3195,21 @@ impl<'a> Analyzer<'a> {
                     .iter()
                     .find(|(_, values)| values.iter().any(|v| v.name == *code))
                     .map(|(name, _)| name.as_str());
-                let through = included.iter().find(|h| declares(h, code));
                 let value = registry.iter().find(|v| v.name == *code);
-                let refusal = match (owner, through, value) {
-                    (Some(owner), _, _) if owner == g.name => {
-                        "which it declares itself".to_string()
+                let refusal = match (owner, value) {
+                    (Some(owner), _) if owner == g.name => "which it declares itself".to_string(),
+                    (Some(owner), _) if included.iter().any(|h| h == owner) => {
+                        format!("which `{owner}` declares, and `includes:` brings with its group")
                     }
-                    (_, Some(group), _) => {
-                        format!("which reaches it already through `includes:`, from `{group}`")
-                    }
-                    (Some(owner), None, _) => format!(
+                    (Some(owner), _) => format!(
                         "which `{owner}` declares: a group's own code comes with its group, \
                          `includes: [{owner}]`"
                     ),
-                    (None, None, None) => format!("which is not a code of `{ERROR_CODE_ENUM}`"),
-                    (None, None, Some(value)) => {
+                    (None, None) => format!("which is not a code of `{ERROR_CODE_ENUM}`"),
+                    // A registry code an included group names too is held once:
+                    // the group's values are de-duplicated when they flatten,
+                    // as a group included twice is.
+                    (None, Some(value)) => {
                         values.push(value.clone());
                         continue;
                     }

@@ -53,9 +53,11 @@ hold the exact migration steps; this file holds the motivation. Releases before
     zod and OpenAPI carry it with the group's other codes.
   - Refused, each at the group's declaration: `codes:` not a list of
     strings, a code named twice, `internal_error` (every group holds it), a
-    code `ErrorCode` does not declare, the group's own code, another group's
-    own code (it comes with that group, by `includes:`), and a code an
-    included group brings already.
+    code `ErrorCode` does not declare, the group's own code, and another
+    group's own code (it comes with that group, by `includes:`). A registry
+    code an included group names too is accepted and held once, as a
+    redundant include is: naming a code in a lower group never breaks a group
+    above it.
   - The refusal of a code declared twice now points at `codes:`.
 - An API declaring a group needs `treat`'s `tracked` feature where its types
   compile, and so a nightly toolchain. A `?` from an included group's failure

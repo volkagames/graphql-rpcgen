@@ -2777,27 +2777,24 @@ enum FolderCode @errorGroup(codes: ["locked"]) { kind_conflict }
     Ok(())
 }
 
-/// A code that reaches the group through `includes:` — an included group's
-/// own, or one an included group names, however deep — is not named again.
+/// An included group's own code, however deep, comes with its group and is
+/// not named again. Mutation: the included-owner arm dropped, so `locked` and
+/// `gone` would be held as registry codes or refused as unknown.
 #[test]
-fn naming_a_code_an_include_brings_is_rejected() -> TestResult {
+fn naming_an_included_groups_own_code_is_rejected() -> TestResult {
     let e = expect_error(
         r#"
-enum BaseCode @errorGroup(codes: ["same"]) { gone }
+enum BaseCode @errorGroup { gone }
 enum LockCode @errorGroup(includes: [BaseCode]) { locked }
-enum FolderCode @errorGroup(includes: [LockCode], codes: ["same", "locked", "gone", "x"]) {
+enum FolderCode @errorGroup(includes: [LockCode], codes: ["locked", "gone", "x"]) {
   kind_conflict
 }
 "#,
     )?;
-    for (code, from) in [
-        ("same", "BaseCode"),
-        ("locked", "LockCode"),
-        ("gone", "BaseCode"),
-    ] {
+    for (code, owner) in [("locked", "LockCode"), ("gone", "BaseCode")] {
         let refusal = format!(
-            "<memory>:16:1: enum `FolderCode`: @errorGroup(codes:) names `{code}`, which reaches \
-             it already through `includes:`, from `{from}`"
+            "<memory>:16:1: enum `FolderCode`: @errorGroup(codes:) names `{code}`, which \
+             `{owner}` declares, and `includes:` brings with its group"
         );
         assert!(e.contains(&refusal), "{refusal}\n{e}");
     }
@@ -2805,6 +2802,32 @@ enum FolderCode @errorGroup(includes: [LockCode], codes: ["same", "locked", "gon
         !e.contains("`x`"),
         "a code reaching it no other way is held: {e}"
     );
+    Ok(())
+}
+
+/// A registry code an included group names too is accepted, as a redundant
+/// include is, and held once: naming a code in a lower group never breaks a
+/// group above it that names it already. Mutation: the code refused as
+/// reaching the group through `includes:`, or held twice.
+#[test]
+fn naming_a_code_an_include_names_too_is_held_once() -> TestResult {
+    let api = compile(
+        r#"
+enum BaseCode @errorGroup(codes: ["same"]) { gone }
+enum LockCode @errorGroup(includes: [BaseCode]) { locked }
+enum FolderCode @errorGroup(includes: [LockCode], codes: ["same", "x"]) { kind_conflict }
+"#,
+    )?;
+    let ApiType::Enum(e) = api.find_type("FolderCode").ok_or("enum exists")? else {
+        return Err("`FolderCode` is an enum".into());
+    };
+    let names: Vec<&str> = e.values.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(
+        names.iter().filter(|n| **n == "same").count(),
+        1,
+        "{names:?}"
+    );
+    assert!(names.contains(&"x"), "{names:?}");
     Ok(())
 }
 
@@ -2856,6 +2879,21 @@ fn naming_a_code_twice_is_rejected() -> TestResult {
         e.contains("<memory>:13:1: enum `LockCode`: @errorGroup(codes:) names `same` twice"),
         "{e}"
     );
+    Ok(())
+}
+
+/// A name repeated is checked against the registry once: an unknown code
+/// named twice is one "not a code" refusal beside the "twice" one. Mutation:
+/// every occurrence handed on to the registry check.
+#[test]
+fn an_unknown_code_named_twice_is_refused_once_for_each_reason() -> TestResult {
+    let e = expect_error(r#"enum LockCode @errorGroup(codes: ["nope", "nope"]) { locked }"#)?;
+    assert_eq!(
+        e.matches("which is not a code of `ErrorCode`").count(),
+        1,
+        "{e}"
+    );
+    assert_eq!(e.matches("names `nope` twice").count(), 1, "{e}");
     Ok(())
 }
 
