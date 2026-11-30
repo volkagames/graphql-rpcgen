@@ -38,20 +38,16 @@ hold the exact migration steps; this file holds the motivation. Releases before
     `ErrorCode`, a type spelt like `<Area>Failure`, `@throws(groups:)` naming a
     non-group, and `@message` off an error code or without a string.
 - An API declaring a group needs `treat`'s `tracked` feature where its types
-  compile, and so a nightly toolchain. A `?` from an included group's
-  `erris::Result` into the including group's converts through the generated
-  `From` and records its hop (erris 4).
+  compile, and so a nightly toolchain. A `?` from an included group's failure
+  into the including group's, or from a group's failure into `Failure`,
+  converts through the generated `From` and records its hop; both need
+  erris 4 / treat 0.28.
 
 ### Changed
-- **Tested and documented against treat 0.28** (erris 4). The generated code
-  is unchanged (its failure types are already `std::error::Error`, as erris 4
-  asks of a tracked error); a `?` from one group's failure into another's, or into
-  `Failure`, needs erris 4 / treat 0.28. erris 4 changes only its `tracked`
-  mode, which this crate's output uses only for an API with an error group:
-  there a `Report`'s `?` goes only into a `Report`, so code that relied on
-  erris 3 turning a report into a typed error with `?` names the code at the
-  failing step instead (`.wrap_api_code(<Area>Code::x)?`). A build without
-  `tracked` is unaffected.
+- **Breaking (library API):** the results of `compile`, `compile_str` and
+  `generate_all`, and the report `error::describe` takes, are erris 4's, so a
+  project using the library API moves its `erris` dependency to 4. The README
+  and the tests target treat 0.28 (erris 4); the generated code is unchanged.
 
 ## 0.16.0 — 2026-11-25
 
