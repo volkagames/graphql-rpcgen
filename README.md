@@ -1499,8 +1499,8 @@ Which `?` compiles:
 | `Result<T, ApiError<FolderCode>>` (`wrap_api_code`, `ok_or_api_code`) | `erris::Result<_, FolderFailure>` | compiles |
 | `erris::Result<T, FolderFailure>` | `Result<_, ApiError<FoldersMkdirCodes>>`, the operation's edge | compiles when the operation's codes hold the group's; a compile error otherwise |
 | `erris::Result<T, FolderFailure>` | `Result<_, Failure>`, or `erris::Result<_>` over a `Report` | compiles |
-| `erris::Result<T, AccessFailure>` | `erris::Result<_, FolderFailure>` | not yet: erris converts a tracked error only into the same type; the `From` it will use is generated |
-| `erris::Result<T, FolderFailure>` | `erris::Result<_, Failure>` | not yet, for the same reason |
+| `erris::Result<T, AccessFailure>` | `erris::Result<_, FolderFailure>` | compiles through the generated `From`; the `?` records its hop |
+| `erris::Result<T, FolderFailure>` | `erris::Result<_, Failure>` | compiles likewise; the `?` records its hop |
 
 A failure type is an `erris::tracked::TrackedError`, so an API declaring a group
 needs `treat`'s **`tracked`** feature wherever the types target compiles, and
@@ -1984,8 +1984,10 @@ only with `-- --ignored`:
   written over its groups, and run: a code raised with `.wrap_api_code` into a
   group's failure with its `@message` and its cause, an included group's
   failure converted keeping its message, status, `meta`, cause, raise site and
-  hops, a group's failure into the flat `Failure` and narrowed back, and the
-  service trait's edge taking a group's failure with `?`; and an edge whose
+  hops, a group's failure into the flat `Failure` and narrowed back, a `?`
+  carrying an included group's failure into the including group's and a
+  group's failure into `Failure`, each recording its hop, and the service
+  trait's edge taking a group's failure with `?`; and an edge whose
   operation does not cover the group, which must fail to build. The two
   share a target directory of their own, since `tracked` changes what `treat`
   compiles to

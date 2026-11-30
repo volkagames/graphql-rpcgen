@@ -87,6 +87,13 @@ pub fn make_reachable(path: &str) -> treat::erris::Result<Folder, FolderFailure>
     make(path)
 }
 
+/// Making a folder for code that answers the flat registry: the folder
+/// area's failure crosses into `Failure` with a plain `?`.
+pub fn make_flat(path: &str) -> treat::erris::Result<Folder, Failure> {
+    let folder = make(path)?;
+    Ok(folder)
+}
+
 /// Taking a lock: `held` is locked.
 pub fn take_lock(path: &str) -> treat::erris::Result<(), LockFailure> {
     if path == "held" {
@@ -229,6 +236,24 @@ fn a_question_mark_carries_an_included_failure_into_the_including_group() -> Tes
         "the `?` across the groups records its hop"
     );
     assert!(cause(&folder).contains("disk gone"), "{}", cause(&folder));
+    Ok(())
+}
+
+#[test]
+fn a_question_mark_carries_a_group_failure_into_the_flat_failure() -> TestResult {
+    let Err(folder) = area::make("deep").into_std() else {
+        return Err("`deep` is refused".into());
+    };
+    let Err(flat) = area::make_flat("deep").into_std() else {
+        return Err("`deep` is refused".into());
+    };
+    assert_eq!(*flat.code(), ErrorCode::path_too_deep);
+    assert_eq!(
+        flat.hops().len(),
+        folder.error().hops().len() + 1,
+        "the `?` into `Failure` records its hop"
+    );
+    assert!(cause(&flat).contains("disk gone"), "{}", cause(&flat));
     Ok(())
 }
 

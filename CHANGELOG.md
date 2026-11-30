@@ -43,11 +43,15 @@ hold the exact migration steps; this file holds the motivation. Releases before
   `From` and records its hop (erris 4).
 
 ### Changed
-- **The generated Rust needs treat 0.28** (erris 4). Under erris 4 a
-  `Report`'s `?` goes only into a `Report`: code that relied on 3.4.2 turning
-  a report into a typed error with `?` names the code at the failing step
-  instead (`.wrap_api_code(<Area>Code::x)?`). The generated failure types are
-  already `std::error::Error`, as erris 4 asks of a tracked error.
+- **Tested and documented against treat 0.28** (erris 4). The generated code
+  is unchanged (its failure types are already `std::error::Error`, as erris 4
+  asks of a tracked error); a `?` from one group's failure into another's, or into
+  `Failure`, needs erris 4 / treat 0.28. erris 4 changes only its `tracked`
+  mode, which this crate's output uses only for an API with an error group:
+  there a `Report`'s `?` goes only into a `Report`, so code that relied on
+  erris 3 turning a report into a typed error with `?` names the code at the
+  failing step instead (`.wrap_api_code(<Area>Code::x)?`). A build without
+  `tracked` is unaffected.
 
 ## 0.16.0 — 2026-11-25
 
