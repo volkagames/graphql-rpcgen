@@ -8,9 +8,11 @@
 //! converts into the including one keeping everything but its code, a group's
 //! failure joins the flat registry and narrows back into a group, and the
 //! service trait's edge takes a group's failure with a plain `?` exactly where
-//! the operation's `@throws` covers the group. The last is also pinned from
-//! the other side: an edge whose operation does not cover the group is a
-//! build that fails.
+//! the operation's `@throws` covers the group. A registry code a group names
+//! in `codes:` is one of the group's codes in each of these. The last is also
+//! pinned from the other side: an edge whose operation does not cover the
+//! group, or lacks only a registry code the group names, is a build that
+//! fails.
 //!
 //! A failure type is an `erris::tracked::TrackedError`, so the project builds
 //! `treat` with its `tracked` feature, which turns on erris's nightly
@@ -34,9 +36,10 @@ use common::{Dependency, ScratchProject};
 use graphql_rpcgen::config::Config;
 use graphql_rpcgen::generate_rust;
 
-/// Groups, an include of two groups, `@message`, a tagged group code, and
-/// operations covering a group by naming it, by listing its codes, and not
-/// at all.
+/// Groups, an include of two groups, registry codes a group names in
+/// `codes:`, `@message`, a tagged group code, and operations covering a group
+/// by naming it, by listing its codes, and not at all — one of them listing
+/// a group's own code but not the registry code the group names.
 const SDL: &str = include_str!("fixtures/error_groups.graphql");
 
 /// The folder area's code, written as a service below the edge writes it:
@@ -75,6 +78,7 @@ pub fn make(path: &str) -> treat::erris::Result<Folder, FolderFailure> {
         "deep" => disk().wrap_api_code(FolderCode::path_too_deep)?,
         "bad" => disk().wrap_api_code(FolderCode::name_refused)?,
         "file" => return Err(FolderCode::kind_conflict.into()),
+        "garbled" => disk().wrap_api_code(FolderCode::invalid_body)?,
         _ => {}
     }
     Ok(Folder { path: path.to_string() })
@@ -95,10 +99,13 @@ pub fn make_flat(path: &str) -> treat::erris::Result<Folder, Failure> {
     Ok(folder)
 }
 
-/// Taking a lock: `held` is locked.
+/// Taking a lock: `held` is locked, `stale` changed meanwhile — the
+/// registry's `conflict`, which the lock group names.
 pub fn take_lock(path: &str) -> treat::erris::Result<(), LockFailure> {
-    if path == "held" {
-        disk().wrap_api_code(LockCode::locked)?;
+    match path {
+        "held" => disk().wrap_api_code(LockCode::locked)?,
+        "stale" => disk().wrap_api_code(LockCode::conflict)?,
+        _ => {}
     }
     Ok(())
 }
@@ -130,6 +137,10 @@ impl FoldersService for Service {
     }
 
     async fn stat(&self, input: PathInput) -> Result<ApiResponse<Folder>, ApiError<FoldersStatCodes>> {
+        Ok(success(Folder { path: input.path }))
+    }
+
+    async fn unlock(&self, input: PathInput) -> Result<ApiResponse<Folder>, ApiError<FoldersUnlockCodes>> {
         Ok(success(Folder { path: input.path }))
     }
 }
@@ -295,6 +306,38 @@ fn a_group_failure_joins_the_registry_and_narrows_back() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn a_named_registry_code_is_the_groups_and_crosses_like_its_own() -> TestResult {
+    let Err(lock) = area::take_lock("stale").into_std() else {
+        return Err("`stale` is refused".into());
+    };
+    assert_eq!(lock.code(), LockCode::conflict);
+    assert_eq!(
+        lock.error().message().map(|m| m.as_ref()),
+        Some("changed meanwhile"),
+        "the registry's @message(text:)"
+    );
+
+    // Into the group that includes the naming one, and into the registry.
+    let folder = FolderFailure::from(lock);
+    assert_eq!(folder.code(), FolderCode::conflict);
+    assert!(cause(&folder).contains("disk gone"), "{}", cause(&folder));
+    let flat: Failure = folder.into();
+    assert_eq!(*flat.code(), ErrorCode::conflict);
+    let back = std::result::Result::<(), Failure>::Err(flat).narrow::<FolderCode>();
+    let Err(back) = back else {
+        return Err("a failure stays a failure".into());
+    };
+    assert_eq!(*back.code(), FolderCode::conflict, "narrows back, not to internal_error");
+
+    let Err(folder) = area::make_flat("garbled").into_std() else {
+        return Err("`garbled` is refused".into());
+    };
+    assert_eq!(*folder.code(), ErrorCode::invalid_body);
+    assert_eq!(serde_json::to_string(&LockCode::conflict)?, "\"conflict\"");
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_edge_answers_a_group_failure_in_the_operations_set() -> TestResult {
     let Err(err) = Service.mkdir(PathInput { path: "deep".into() }).await else {
@@ -309,12 +352,23 @@ async fn the_edge_answers_a_group_failure_in_the_operations_set() -> TestResult 
     };
     assert!(matches!(err.code(), FoldersMkdirCodes::Forbidden));
 
-    // `lock` names the access group and lists `locked`, which covers the
-    // lock group without naming it.
+    // A registry code the folder group names reaches the edge as its own do.
+    let Err(err) = Service.mkdir(PathInput { path: "garbled".into() }).await else {
+        return Err("`garbled` is refused".into());
+    };
+    assert!(matches!(err.code(), FoldersMkdirCodes::InvalidBody));
+
+    // `lock` names the access group and lists `locked` and `conflict`, which
+    // cover the lock group without naming it.
     let Err(err) = Service.lock(PathInput { path: "held".into() }).await else {
         return Err("`held` is locked".into());
     };
     assert!(matches!(err.code(), FoldersLockCodes::Locked));
+    let Err(err) = Service.lock(PathInput { path: "stale".into() }).await else {
+        return Err("`stale` is refused".into());
+    };
+    assert!(matches!(err.code(), FoldersLockCodes::Conflict));
+    assert_eq!(err.message().map(|m| m.as_ref()), Some("changed meanwhile"));
 
     let Ok(made) = Service.mkdir(PathInput { path: "ok".into() }).await else {
         return Err("`ok` is made".into());
@@ -335,6 +389,22 @@ use crate::server::*;
 
 pub async fn lock(input: PathInput) -> Result<ApiResponse<Folder>, ApiError<FoldersLockCodes>> {
     Ok(success(area::make(&input.path)?))
+}
+"##;
+
+/// `unlock` written over the lock area: its `@throws` lists the lock group's
+/// own `locked` but not the registry's `conflict` the group names, so the
+/// edge's `?` has no conversion to take.
+const EDGE_LACKING_NAMED_CODE: &str = r##"
+//! An edge whose operation lacks a registry code its group names.
+#![allow(clippy::all, dead_code, unused_imports, reason = "a test driver, not generated code")]
+
+use crate::area;
+use crate::server::*;
+
+pub async fn unlock(input: PathInput) -> Result<ApiResponse<Folder>, ApiError<FoldersUnlockCodes>> {
+    area::take_lock(&input.path)?;
+    Ok(success(Folder { path: input.path }))
 }
 "##;
 
@@ -411,6 +481,30 @@ fn an_edge_outside_the_groups_codes_does_not_build() -> TestResult {
             "E0277",
             "From<types::FolderFailure>",
             "ApiError<types::FoldersLockCodes>",
+        ],
+    )
+}
+
+/// A registry code a group names counts toward covering the group: an
+/// operation listing the group's own codes but not that one gets no
+/// conversion from the group's failure.
+#[test]
+fn an_edge_lacking_a_named_code_does_not_build() -> TestResult {
+    let (types, server) = generated()?;
+    let lib = "pub mod area;\npub mod edge;\npub mod server;\npub mod types;\n";
+    project("error_groups_lacking", "error-groups-lacking-test").refuses(
+        &[
+            ("types.rs", &types),
+            ("server.rs", &server),
+            ("area.rs", AREA),
+            ("edge.rs", EDGE_LACKING_NAMED_CODE),
+            ("lib.rs", lib),
+        ],
+        &["types.rs", "server.rs"],
+        &[
+            "E0277",
+            "From<types::LockFailure>",
+            "ApiError<types::FoldersUnlockCodes>",
         ],
     )
 }

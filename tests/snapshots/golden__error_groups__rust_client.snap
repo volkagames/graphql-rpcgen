@@ -72,11 +72,12 @@ impl ApiClient {
 }
 
 impl FoldersOperations<'_> {
-    /// Locks a path: the access group, and `locked` listed — which covers the lock group too.
+    /// Locks a path: the access group, and `locked` and `conflict` listed — which cover the lock group too.
     ///
     /// # Errors
     ///
     /// - `locked`
+    /// - `conflict`
     /// - `not_found`
     /// - `forbidden`
     /// - `read_only_storage`
@@ -94,10 +95,12 @@ impl FoldersOperations<'_> {
     /// - `symlink_refused`
     /// - `not_supported`
     /// - `path_too_deep`
+    /// - `invalid_body`
     /// - `forbidden`
     /// - `read_only_storage`
     /// - `storage_unavailable`
     /// - `locked`
+    /// - `conflict`
     pub async fn mkdir(&self, input: &PathInput) -> ::treat::rpc::client::ClientResult<Folder, FoldersMkdirCodes> {
         self.client.call("/rpc/folders/mkdir", input).await
     }
@@ -110,5 +113,14 @@ impl FoldersOperations<'_> {
     /// - `forbidden`
     pub async fn stat(&self, input: &PathInput) -> ::treat::rpc::client::ClientResult<Folder, FoldersStatCodes> {
         self.client.call("/rpc/folders/stat", input).await
+    }
+
+    /// Unlocks a path: `locked` listed, not the `conflict` the lock group names, which covers no group.
+    ///
+    /// # Errors
+    ///
+    /// - `locked`
+    pub async fn unlock(&self, input: &PathInput) -> ::treat::rpc::client::ClientResult<Folder, FoldersUnlockCodes> {
+        self.client.call("/rpc/folders/unlock", input).await
     }
 }

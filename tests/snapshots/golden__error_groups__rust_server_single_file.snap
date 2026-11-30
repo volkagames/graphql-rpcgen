@@ -125,6 +125,9 @@ pub enum ErrorCode {
     internal_error,
     #[message("no such folder")]
     not_found,
+    /// Shared by several areas, which name it in `codes:` rather than own it.
+    #[message("changed meanwhile")]
+    conflict,
     #[message("forbidden")]
     forbidden,
     #[message("read only storage")]
@@ -175,6 +178,8 @@ pub enum FolderCode {
     #[code("folder.path-too-deep")]
     #[serde(rename = "folder.path-too-deep")]
     path_too_deep,
+    #[message("invalid body")]
+    invalid_body,
     #[message("forbidden")]
     forbidden,
     #[message("read only storage")]
@@ -183,6 +188,9 @@ pub enum FolderCode {
     storage_unavailable,
     #[message("locked")]
     locked,
+    /// Shared by several areas, which name it in `codes:` rather than own it.
+    #[message("changed meanwhile")]
+    conflict,
     #[message("internal error")]
     #[undeclared]
     internal_error,
@@ -264,6 +272,7 @@ impl From<LockCode> for FolderCode {
     fn from(code: LockCode) -> Self {
         match code {
             LockCode::locked => Self::locked,
+            LockCode::conflict => Self::conflict,
             LockCode::internal_error => Self::internal_error,
         }
     }
@@ -283,10 +292,12 @@ impl From<FolderCode> for ErrorCode {
             FolderCode::symlink_refused => Self::symlink_refused,
             FolderCode::not_supported => Self::not_supported,
             FolderCode::path_too_deep => Self::path_too_deep,
+            FolderCode::invalid_body => Self::invalid_body,
             FolderCode::forbidden => Self::forbidden,
             FolderCode::read_only_storage => Self::read_only_storage,
             FolderCode::storage_unavailable => Self::storage_unavailable,
             FolderCode::locked => Self::locked,
+            FolderCode::conflict => Self::conflict,
             FolderCode::internal_error => Self::internal_error,
         }
     }
@@ -298,11 +309,15 @@ impl From<FolderFailure> for ::treat::ApiError<ErrorCode> {
     }
 }
 
+/// Taking a lock: its own refusal, and the registry's shared `conflict`.
 #[allow(non_camel_case_types, reason = "variants keep the SDL's spelling")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
 pub enum LockCode {
     #[message("locked")]
     locked,
+    /// Shared by several areas, which name it in `codes:` rather than own it.
+    #[message("changed meanwhile")]
+    conflict,
     #[message("internal error")]
     #[undeclared]
     internal_error,
@@ -367,6 +382,7 @@ impl From<LockCode> for ErrorCode {
     fn from(code: LockCode) -> Self {
         match code {
             LockCode::locked => Self::locked,
+            LockCode::conflict => Self::conflict,
             LockCode::internal_error => Self::internal_error,
         }
     }
@@ -391,6 +407,7 @@ pub struct PathInput {
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     FoldersLockCodes := {
         #[code("locked")] Locked,
+        #[code("conflict")] Conflict,
         #[code("not_found")] NotFound,
         #[code("forbidden")] Forbidden,
         #[code("read_only_storage")] ReadOnlyStorage,
@@ -407,11 +424,12 @@ pub struct PathInput {
         #[code("symlink_refused")] SymlinkRefused,
         #[code("not_supported")] NotSupported,
         #[code("folder.path-too-deep")] PathTooDeep,
+        #[code("invalid_body")] InvalidBody,
         #[code("forbidden")] Forbidden,
         #[code("read_only_storage")] ReadOnlyStorage,
         #[code("storage_unavailable")] StorageUnavailable,
         #[code("locked")] Locked,
-        #[code("invalid_body")] InvalidBody,
+        #[code("conflict")] Conflict,
         #[undeclared] #[code("internal_error")] InternalError,
     }
     /// Error codes `Folders.stat` may answer with.
@@ -420,6 +438,14 @@ pub struct PathInput {
     FoldersStatCodes := {
         #[code("not_found")] NotFound,
         #[code("forbidden")] Forbidden,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `Folders.unlock` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    FoldersUnlockCodes := {
+        #[code("locked")] Locked,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -442,6 +468,7 @@ impl From<LockFailure> for ::treat::ApiError<FoldersLockCodes> {
     fn from(failure: LockFailure) -> Self {
         failure.0.map_code(|code| match code {
             LockCode::locked => FoldersLockCodes::Locked,
+            LockCode::conflict => FoldersLockCodes::Conflict,
             LockCode::internal_error => FoldersLockCodes::InternalError,
         })
     }
@@ -468,10 +495,12 @@ impl From<FolderFailure> for ::treat::ApiError<FoldersMkdirCodes> {
             FolderCode::symlink_refused => FoldersMkdirCodes::SymlinkRefused,
             FolderCode::not_supported => FoldersMkdirCodes::NotSupported,
             FolderCode::path_too_deep => FoldersMkdirCodes::PathTooDeep,
+            FolderCode::invalid_body => FoldersMkdirCodes::InvalidBody,
             FolderCode::forbidden => FoldersMkdirCodes::Forbidden,
             FolderCode::read_only_storage => FoldersMkdirCodes::ReadOnlyStorage,
             FolderCode::storage_unavailable => FoldersMkdirCodes::StorageUnavailable,
             FolderCode::locked => FoldersMkdirCodes::Locked,
+            FolderCode::conflict => FoldersMkdirCodes::Conflict,
             FolderCode::internal_error => FoldersMkdirCodes::InternalError,
         })
     }
@@ -482,6 +511,7 @@ impl From<LockFailure> for ::treat::ApiError<FoldersMkdirCodes> {
     fn from(failure: LockFailure) -> Self {
         failure.0.map_code(|code| match code {
             LockCode::locked => FoldersMkdirCodes::Locked,
+            LockCode::conflict => FoldersMkdirCodes::Conflict,
             LockCode::internal_error => FoldersMkdirCodes::InternalError,
         })
     }
@@ -549,6 +579,13 @@ pub mod operations {
             kind: Kind::Query,
             auth: Auth::Public,
         },
+        Operation {
+            id: "folders_unlock",
+            method: "POST",
+            path: "/rpc/folders/unlock",
+            kind: Kind::Mutation,
+            auth: Auth::Public,
+        },
     ];
 
     impl ::treat::rpc::route::RouteRow for Operation {
@@ -586,7 +623,7 @@ pub mod operations {
 
 #[::async_trait::async_trait]
 pub trait FoldersService: Clone + Send + Sync + 'static {
-    /// Locks a path: the access group, and `locked` listed — which covers the lock group too.
+    /// Locks a path: the access group, and `locked` and `conflict` listed — which cover the lock group too.
     async fn lock(&self, input: PathInput) -> Result<::treat::ApiResponse<Folder>, ::treat::ApiError<FoldersLockCodes>>;
 
     /// Makes a folder: every code of the folder group, its includes' among them.
@@ -594,6 +631,9 @@ pub trait FoldersService: Clone + Send + Sync + 'static {
 
     /// Reads a folder: one access code listed, which covers no group.
     async fn stat(&self, input: PathInput) -> Result<::treat::ApiResponse<Folder>, ::treat::ApiError<FoldersStatCodes>>;
+
+    /// Unlocks a path: `locked` listed, not the `conflict` the lock group names, which covers no group.
+    async fn unlock(&self, input: PathInput) -> Result<::treat::ApiResponse<Folder>, ::treat::ApiError<FoldersUnlockCodes>>;
 }
 
 /// Axum router for the `Folders` service.
@@ -602,6 +642,7 @@ pub fn folders_router<S: FoldersService>(service: S) -> ::axum::Router {
         .route("/rpc/folders/lock", ::axum::routing::post(folders_lock::<S>))
         .route("/rpc/folders/mkdir", ::axum::routing::post(folders_mkdir::<S>))
         .route("/rpc/folders/stat", ::axum::routing::post(folders_stat::<S>))
+        .route("/rpc/folders/unlock", ::axum::routing::post(folders_unlock::<S>))
         .with_state(service)
 }
 
@@ -620,5 +661,11 @@ async fn folders_mkdir<S: FoldersService>(::axum::extract::State(service): ::axu
 async fn folders_stat<S: FoldersService>(::axum::extract::State(service): ::axum::extract::State<S>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.stat(input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn folders_unlock<S: FoldersService>(::axum::extract::State(service): ::axum::extract::State<S>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.unlock(input).await;
     Ok(Rt::respond(result))
 }

@@ -42,7 +42,7 @@ const DIRECTIVES: &[(&str, &[&str])] = &[
     ("mcp", &["expose"]),
     ("explicitNulls", &[]),
     ("throws", &["codes", "groups"]),
-    ("errorGroup", &["includes"]),
+    ("errorGroup", &["includes", "codes"]),
     ("message", &["text"]),
     ("length", &["min", "max"]),
     ("range", &["min", "max"]),
@@ -149,12 +149,15 @@ struct Analyzer<'a> {
     code_sites: Vec<CodeSite>,
 }
 
-/// An enum marked `@errorGroup`, as declared: where, and what it includes.
+/// An enum marked `@errorGroup`, as declared: where, what it includes, and
+/// the registry codes it names.
 struct GroupEnum {
     file: PathBuf,
     pos: Pos,
     name: String,
     includes: Vec<String>,
+    /// `codes:` as written: registry codes the group holds without owning.
+    codes: Vec<String>,
 }
 
 /// The sets an enum's directives mark it as.
@@ -842,17 +845,67 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
+        let codes = self.group_named_codes(file, t, d);
         self.group_enums.push(GroupEnum {
             file: file.to_path_buf(),
             pos: t.position,
             name: t.name.clone(),
             includes: includes.clone(),
+            codes,
         });
         ErrorGroup {
             // The direct includes until the groups are resolved, which closes
             // over them.
             includes,
         }
+    }
+
+    /// `@errorGroup(codes:)` on the enum `t`: the registry codes it holds by
+    /// name, as written, each once and none `internal_error`, which every
+    /// group holds already. Whether each is a registry code that does not
+    /// reach the group another way is [`Self::check_group_named_codes`]'s to
+    /// check once every file is read.
+    fn group_named_codes(
+        &mut self,
+        file: &Path,
+        t: &EnumTypeDef<'static, String>,
+        d: &Directive<'static, String>,
+    ) -> Vec<String> {
+        if !has_arg(d, "codes") {
+            return Vec::new();
+        }
+        let Some(codes) = string_list_arg(d, "codes") else {
+            self.errors.push(CompileError::at(
+                format!(
+                    "enum `{}`: @errorGroup(codes:) must be a list of `{ERROR_CODE_ENUM}` codes \
+                     written as strings",
+                    t.name
+                ),
+                file,
+                t.position,
+            ));
+            return Vec::new();
+        };
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        for code in &codes {
+            let first = seen.insert(code);
+            let refusal = match (first, code.as_str()) {
+                (false, _) => " twice",
+                (true, CODE_INTERNAL_ERROR) => {
+                    ", which every group holds already, as the code it answers for one it lacks"
+                }
+                (true, _) => continue,
+            };
+            self.errors.push(CompileError::at(
+                format!(
+                    "enum `{}`: @errorGroup(codes:) names `{code}`{refusal}",
+                    t.name
+                ),
+                file,
+                t.position,
+            ));
+        }
+        codes
     }
 
     /// `@message(text:)` on a value of the enum `owner`, which must be an
@@ -2950,11 +3003,13 @@ impl<'a> Analyzer<'a> {
     }
 
     /// The error groups resolved: every code declared once, every include a
-    /// group, no group including itself; then each group's values flattened —
-    /// its own codes, those of every group it includes, and the registry's
-    /// `internal_error`, which a group answers with for a code it does not
-    /// hold — and the registry extended with every group's own codes, so it
-    /// stays the one list of everything the API can answer.
+    /// group, no group including itself, every named code a registry code
+    /// reaching the group no other way; then each group's values flattened —
+    /// its own codes and the registry codes it names, those of every group it
+    /// includes, and the registry's `internal_error`, which a group answers
+    /// with for a code it does not hold — and the registry extended with every
+    /// group's own codes, so it stays the one list of everything the API can
+    /// answer.
     fn resolve_error_groups(&mut self, types: &mut [ApiType]) {
         let sites = std::mem::take(&mut self.code_sites);
         self.check_codes_declared_once(&sites);
@@ -3033,6 +3088,7 @@ impl<'a> Analyzer<'a> {
                 _ => None,
             })
             .collect();
+        let named = self.check_group_named_codes(&groups, &direct, &own, &registry);
         let internal_error = registry.iter().find(|v| v.name == CODE_INTERNAL_ERROR);
         // Each group's own codes the registry does not hold yet, with the
         // group declaring it.
@@ -3044,8 +3100,14 @@ impl<'a> Analyzer<'a> {
             };
             group.includes = included_groups(&direct, &e.name);
             let mut values: Vec<EnumValue> = Vec::new();
+            // What each group held brings: its own codes, then the registry
+            // codes it names.
             let held = std::iter::once(&e.name).chain(&group.includes);
-            for value in held.filter_map(|name| own.get(name)).flatten() {
+            let brought = held.flat_map(|name| {
+                let own = own.get(name).into_iter().flatten();
+                own.chain(named.get(name).into_iter().flatten())
+            });
+            for value in brought {
                 let present = values.iter().any(|v| v.name == value.name);
                 if !present && value.name != CODE_INTERNAL_ERROR {
                     values.push(value.clone());
@@ -3101,6 +3163,74 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    /// `@errorGroup(codes:)` resolved: each name a code of the registry that
+    /// reaches the group no other way — not the group's own code, not another
+    /// group's (which comes with that group, by `includes:`), and not one an
+    /// included group holds already. Answers each group's named codes as the
+    /// registry declares them, message and tag included; the registry keeps
+    /// listing each once.
+    fn check_group_named_codes(
+        &mut self,
+        groups: &[GroupEnum],
+        direct: &BTreeMap<&str, &[String]>,
+        own: &BTreeMap<String, Vec<EnumValue>>,
+        registry: &[EnumValue],
+    ) -> BTreeMap<String, Vec<EnumValue>> {
+        let declares = |group: &str, code: &str| {
+            let owns = own
+                .get(group)
+                .is_some_and(|values| values.iter().any(|v| v.name == code));
+            let names = groups
+                .iter()
+                .any(|g| g.name == group && g.codes.iter().any(|c| c == code));
+            owns || names
+        };
+        let mut named = BTreeMap::new();
+        for g in groups {
+            let included = included_groups(direct, &g.name);
+            let mut values = Vec::new();
+            for code in &g.codes {
+                // Refused where the group is read, saying why.
+                if code == CODE_INTERNAL_ERROR {
+                    continue;
+                }
+                let owner = own
+                    .iter()
+                    .find(|(_, values)| values.iter().any(|v| v.name == *code))
+                    .map(|(name, _)| name.as_str());
+                let through = included.iter().find(|h| declares(h, code));
+                let value = registry.iter().find(|v| v.name == *code);
+                let refusal = match (owner, through, value) {
+                    (Some(owner), _, _) if owner == g.name => {
+                        "which it declares itself".to_string()
+                    }
+                    (_, Some(group), _) => {
+                        format!("which reaches it already through `includes:`, from `{group}`")
+                    }
+                    (Some(owner), None, _) => format!(
+                        "which `{owner}` declares: a group's own code comes with its group, \
+                         `includes: [{owner}]`"
+                    ),
+                    (None, None, None) => format!("which is not a code of `{ERROR_CODE_ENUM}`"),
+                    (None, None, Some(value)) => {
+                        values.push(value.clone());
+                        continue;
+                    }
+                };
+                self.errors.push(CompileError::at(
+                    format!(
+                        "enum `{}`: @errorGroup(codes:) names `{code}`, {refusal}",
+                        g.name
+                    ),
+                    &g.file,
+                    g.pos,
+                ));
+            }
+            named.insert(g.name.clone(), values);
+        }
+        named
+    }
+
     /// A code declared by two enums — the registry and a group, or two groups —
     /// reported at the second declaration, naming the first. One enum listing
     /// a value twice is its own wire-name check's to report.
@@ -3123,7 +3253,8 @@ impl<'a> Analyzer<'a> {
             self.errors.push(CompileError::at(
                 format!(
                     "error code `{}` is declared by `{}` and by `{}` (at {}:{}:{}); a code \
-                     lives in `{ERROR_CODE_ENUM}` or in exactly one @errorGroup",
+                     lives in `{ERROR_CODE_ENUM}` or in exactly one @errorGroup, and a group \
+                     sharing a code of `{ERROR_CODE_ENUM}` names it in @errorGroup(codes:)",
                     site.code,
                     site.owner,
                     earlier.owner,

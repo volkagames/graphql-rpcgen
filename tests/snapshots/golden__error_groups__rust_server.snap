@@ -18,7 +18,7 @@ type Rt = ::treat::rpc::Runtime<ErrorCode>;
 
 #[::async_trait::async_trait]
 pub trait FoldersService: Clone + Send + Sync + 'static {
-    /// Locks a path: the access group, and `locked` listed — which covers the lock group too.
+    /// Locks a path: the access group, and `locked` and `conflict` listed — which cover the lock group too.
     async fn lock(&self, input: PathInput) -> Result<::treat::ApiResponse<Folder>, ::treat::ApiError<FoldersLockCodes>>;
 
     /// Makes a folder: every code of the folder group, its includes' among them.
@@ -26,6 +26,9 @@ pub trait FoldersService: Clone + Send + Sync + 'static {
 
     /// Reads a folder: one access code listed, which covers no group.
     async fn stat(&self, input: PathInput) -> Result<::treat::ApiResponse<Folder>, ::treat::ApiError<FoldersStatCodes>>;
+
+    /// Unlocks a path: `locked` listed, not the `conflict` the lock group names, which covers no group.
+    async fn unlock(&self, input: PathInput) -> Result<::treat::ApiResponse<Folder>, ::treat::ApiError<FoldersUnlockCodes>>;
 }
 
 /// Axum router for the `Folders` service.
@@ -34,6 +37,7 @@ pub fn folders_router<S: FoldersService>(service: S) -> ::axum::Router {
         .route("/rpc/folders/lock", ::axum::routing::post(folders_lock::<S>))
         .route("/rpc/folders/mkdir", ::axum::routing::post(folders_mkdir::<S>))
         .route("/rpc/folders/stat", ::axum::routing::post(folders_stat::<S>))
+        .route("/rpc/folders/unlock", ::axum::routing::post(folders_unlock::<S>))
         .with_state(service)
 }
 
@@ -52,5 +56,11 @@ async fn folders_mkdir<S: FoldersService>(::axum::extract::State(service): ::axu
 async fn folders_stat<S: FoldersService>(::axum::extract::State(service): ::axum::extract::State<S>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.stat(input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn folders_unlock<S: FoldersService>(::axum::extract::State(service): ::axum::extract::State<S>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.unlock(input).await;
     Ok(Rt::respond(result))
 }

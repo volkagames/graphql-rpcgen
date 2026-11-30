@@ -752,7 +752,7 @@ type PaymentInput =
 | `@scopes(query:)` | ENUM | the enum's values are the scopes a token carries; `query` is the one a query needs by default |
 | `@mcp(expose:)` | OBJECT/FIELD | the operation is an MCP tool; surfaces as `x-mcp` in OpenAPI |
 | `@throws(codes:, groups:)` | FIELD | error codes the operation may return: those listed, and every code of each [error group](#error-groups-errorgroup) named |
-| `@errorGroup(includes:)` | ENUM | the enum's values are one area's error codes, joined by the codes of the groups it includes — see [Error groups](#error-groups-errorgroup) |
+| `@errorGroup(includes:, codes:)` | ENUM | the enum's values are one area's error codes, joined by the codes of the groups it includes and by the `ErrorCode` codes it names — see [Error groups](#error-groups-errorgroup) |
 | `@message(text:)` | ENUM_VALUE | on an error code, of `ErrorCode` or of a group: the message it carries |
 | `@length(min:, max:)` | FIELD/INPUT | `minLength` / `maxLength` |
 | `@range(min:, max:)` | FIELD/INPUT | `minimum` / `maximum` |
@@ -1444,7 +1444,7 @@ enum AccessCode @errorGroup {
 enum LockCode @errorGroup { locked }
 
 """Making and changing folders."""
-enum FolderCode @errorGroup(includes: [AccessCode, LockCode]) {
+enum FolderCode @errorGroup(includes: [AccessCode, LockCode], codes: ["invalid_body", "conflict"]) {
   "A file holds the name."
   kind_conflict
   name_refused @message(text: "the name is not allowed here")
@@ -1459,9 +1459,10 @@ type Folders @service {
 
 | Rule | |
 | --- | --- |
-| A group's codes | its own values, the codes of every group it includes (transitively, each once), and `internal_error` |
-| The registry | `ErrorCode`'s own values and every group's own values: a code lives in `ErrorCode` or in exactly one group, so a project moves codes into groups one at a time |
-| `invalid_body`, `internal_error` | stay in `ErrorCode`: the runtime answers them for any operation, and every group holds `internal_error` already |
+| A group's codes | its own values, the `ErrorCode` codes it names in `codes:`, the codes of every group it includes (transitively, each once), and `internal_error` |
+| The registry | `ErrorCode`'s own values and every group's own values: a code is declared in `ErrorCode` or in exactly one group, so a project moves codes into groups one at a time |
+| `codes:` | `ErrorCode` codes the group holds without owning them, as strings: a code several areas answer with (`invalid_body`, `not_found`, `conflict`) stays declared once, in `ErrorCode`, and any number of groups name it; it carries the registry's message and wire name, and converts as the group's own codes do |
+| `invalid_body`, `internal_error` | declared in `ErrorCode`: the runtime answers them for any operation; a group may name `invalid_body` in `codes:`, and holds `internal_error` already |
 | `@message(text:)` | on a code of `ErrorCode` or of a group, the message the code carries; without it, the message is the name with spaces (`kind_conflict` → `kind conflict`) |
 | `@throws(codes:, groups:)` | the operation answers the runtime codes, the codes listed and every code of each group named; either argument may stand alone |
 | The name | `<Area>Code`; the area names the failure type, `<Area>Failure` |
@@ -1475,7 +1476,7 @@ The types target generates, for `FolderCode`:
 | `From<ApiError<FolderCode>>` and `From<FolderCode>` for `FolderFailure` | `.wrap_api_code(FolderCode::kind_conflict)?` and `return Err(FolderCode::kind_conflict.into())` |
 | `From<AccessCode> for FolderCode`, `From<AccessFailure> for FolderFailure` | for every group included, directly or not; the failure keeps its message, `meta`, status, source, raise site and hops — only the code changes |
 | `From<FolderCode> for ErrorCode`, `From<FolderFailure> for ApiError<ErrorCode>` | a group's failure as the flat `Failure`; `.narrow::<FolderCode>()` reads a `Failure` back, a code the group lacks becoming `internal_error` |
-| `From<FolderFailure> for ApiError<FoldersMkdirCodes>` | for every operation whose codes hold all of the group's, named in `@throws(groups:)` or not |
+| `From<FolderFailure> for ApiError<FoldersMkdirCodes>` | for every operation whose codes hold all of the group's, those it names in `codes:` among them, named in `@throws(groups:)` or not |
 
 ```rust
 use treat::erris::prelude::*;
@@ -1513,10 +1514,14 @@ its wire names, a zod enum, an OpenAPI schema — its codes flattened as in Rust
 argument, so the message is `@message(text: "…")` rather than a bare string.
 
 The compiler refuses, each at its declaration: a code declared by two of
-`ErrorCode` and the groups; `invalid_body` or `internal_error` in a group;
-`includes:` naming something that is not a group, or quoted, or twice; groups
-including each other in a cycle, reported once with the way round; a group
-not named `<Area>Code`, or marked `@roles`, `@permissions` or `@scopes`;
+`ErrorCode` and the groups; `invalid_body` or `internal_error` declared by a
+group; `includes:` naming something that is not a group, or quoted, or twice;
+groups including each other in a cycle, reported once with the way round;
+`codes:` not a list of strings, or naming a code twice, `internal_error`, a
+code `ErrorCode` does not declare, the group's own code, another group's own
+code (which comes with that group, by `includes:`), or a code an included
+group brings already; a group not named `<Area>Code`, or marked `@roles`,
+`@permissions` or `@scopes`;
 `@errorGroup` on `ErrorCode`, or a group in an API without it; a type spelt
 like a group's `<Area>Failure`; `@throws(groups:)` naming something that is not
 a group, quoted, or twice; `@message` on a value of any other enum, or without

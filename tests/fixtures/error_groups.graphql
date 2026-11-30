@@ -3,6 +3,8 @@ enum ErrorCode {
   invalid_body
   internal_error
   not_found @message(text: "no such folder")
+  "Shared by several areas, which name it in `codes:` rather than own it."
+  conflict @message(text: "changed meanwhile")
 }
 
 """Reaching a path: who may, and whether its storage answers."""
@@ -12,12 +14,13 @@ enum AccessCode @errorGroup {
   storage_unavailable
 }
 
-enum LockCode @errorGroup {
+"""Taking a lock: its own refusal, and the registry's shared `conflict`."""
+enum LockCode @errorGroup(codes: ["conflict"]) {
   locked
 }
 
 """Making and changing folders."""
-enum FolderCode @errorGroup(includes: [AccessCode, LockCode]) {
+enum FolderCode @errorGroup(includes: [AccessCode, LockCode], codes: ["invalid_body"]) {
   "A file holds the name."
   kind_conflict
   name_refused @message(text: "the name is not allowed here")
@@ -38,10 +41,13 @@ type Folders @service {
   "Makes a folder: every code of the folder group, its includes' among them."
   mkdir(input: PathInput!): Folder! @mutation @throws(groups: [FolderCode])
 
-  "Locks a path: the access group, and `locked` listed — which covers the lock group too."
+  "Locks a path: the access group, and `locked` and `conflict` listed — which cover the lock group too."
   lock(input: PathInput!): Folder!
     @mutation
-    @throws(codes: ["locked", "not_found"], groups: [AccessCode])
+    @throws(codes: ["locked", "conflict", "not_found"], groups: [AccessCode])
+
+  "Unlocks a path: `locked` listed, not the `conflict` the lock group names, which covers no group."
+  unlock(input: PathInput!): Folder! @mutation @throws(codes: ["locked"])
 
   "Reads a folder: one access code listed, which covers no group."
   stat(input: PathInput!): Folder! @query @throws(codes: ["not_found", "forbidden"])

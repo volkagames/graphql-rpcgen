@@ -2305,7 +2305,8 @@ fn a_code_in_the_registry_and_a_group_is_rejected() -> TestResult {
     assert!(
         e.contains(
             "<memory>:13:36: error code `same` is declared by `LockCode` and by `ErrorCode` \
-             (at <memory>:9:3); a code lives in `ErrorCode` or in exactly one @errorGroup"
+             (at <memory>:9:3); a code lives in `ErrorCode` or in exactly one @errorGroup, \
+             and a group sharing a code of `ErrorCode` names it in @errorGroup(codes:)"
         ),
         "{e}"
     );
@@ -2635,6 +2636,209 @@ enum FolderCode @errorGroup(includes: [LockCode, LockCode]) { kind_conflict }
     assert!(
         e.contains(
             "<memory>:15:1: enum `FolderCode`: @errorGroup(includes:) names `LockCode` twice"
+        ),
+        "{e}"
+    );
+    Ok(())
+}
+
+/// A registry code a group names in `codes:` is a value of the group, carried
+/// through `includes:` like the group's own codes and into the codes of an
+/// operation naming the group; the registry still lists it once.
+#[test]
+fn a_group_holds_the_registry_codes_it_names() -> TestResult {
+    let api = compile(
+        r#"
+enum AccessCode @errorGroup(codes: ["same"]) { forbidden }
+enum FolderCode @errorGroup(includes: [AccessCode], codes: ["invalid_body", "x"]) {
+  kind_conflict
+}
+input I { id: UUID! }
+type O { id: UUID! }
+type Folders @service {
+  mkdir(input: I!): O! @mutation @throws(groups: [FolderCode])
+}
+"#,
+    )?;
+    let values = |name: &str| -> TestResult<Vec<String>> {
+        let ApiType::Enum(e) = api.find_type(name).ok_or("enum exists")? else {
+            return Err(format!("`{name}` is an enum").into());
+        };
+        Ok(e.values.iter().map(|v| v.name.clone()).collect())
+    };
+    assert_eq!(
+        values("AccessCode")?,
+        ["forbidden", "same", "internal_error"]
+    );
+    assert_eq!(
+        values("FolderCode")?,
+        [
+            "kind_conflict",
+            "invalid_body",
+            "x",
+            "forbidden",
+            "same",
+            "internal_error"
+        ]
+    );
+    assert_eq!(
+        values("ErrorCode")?,
+        [
+            "invalid_body",
+            "internal_error",
+            "same",
+            "x",
+            "not_listed",
+            "forbidden",
+            "kind_conflict"
+        ]
+    );
+    let op = api
+        .services
+        .first()
+        .and_then(|s| s.operations.first())
+        .ok_or("one operation")?;
+    assert_eq!(
+        op.errors,
+        ["kind_conflict", "invalid_body", "x", "forbidden", "same"]
+    );
+    Ok(())
+}
+
+/// A named code keeps the registry's `@message`: it is the registry's value.
+#[test]
+fn a_named_code_keeps_the_registrys_message() -> TestResult {
+    let api = graphql_rpcgen::compile_str(
+        r#"
+enum ErrorCode {
+  invalid_body
+  internal_error
+  conflict @message(text: "changed meanwhile")
+}
+enum FolderCode @errorGroup(codes: ["conflict"]) { kind_conflict }
+"#,
+    )?;
+    let ApiType::Enum(folder) = api.find_type("FolderCode").ok_or("enum exists")? else {
+        return Err("`FolderCode` is an enum".into());
+    };
+    let conflict = folder
+        .values
+        .iter()
+        .find(|v| v.name == "conflict")
+        .ok_or("`conflict` is a value of the group")?;
+    assert_eq!(conflict.message.as_deref(), Some("changed meanwhile"));
+    Ok(())
+}
+
+#[test]
+fn naming_a_code_outside_the_registry_is_rejected() -> TestResult {
+    let e = expect_error(r#"enum LockCode @errorGroup(codes: ["never_registered"]) { locked }"#)?;
+    assert!(
+        e.contains(
+            "<memory>:13:1: enum `LockCode`: @errorGroup(codes:) names `never_registered`, \
+             which is not a code of `ErrorCode`"
+        ),
+        "{e}"
+    );
+    Ok(())
+}
+
+#[test]
+fn naming_the_groups_own_code_is_rejected() -> TestResult {
+    let e = expect_error(r#"enum LockCode @errorGroup(codes: ["locked"]) { locked }"#)?;
+    assert!(
+        e.contains(
+            "<memory>:13:1: enum `LockCode`: @errorGroup(codes:) names `locked`, which it \
+             declares itself"
+        ),
+        "{e}"
+    );
+    Ok(())
+}
+
+/// Another group's own code comes with that group, so naming it is refused
+/// with the include that brings it.
+#[test]
+fn naming_another_groups_code_is_rejected() -> TestResult {
+    let e = expect_error(
+        r#"
+enum LockCode @errorGroup { locked }
+enum FolderCode @errorGroup(codes: ["locked"]) { kind_conflict }
+"#,
+    )?;
+    assert!(
+        e.contains(
+            "<memory>:15:1: enum `FolderCode`: @errorGroup(codes:) names `locked`, which \
+             `LockCode` declares: a group's own code comes with its group, \
+             `includes: [LockCode]`"
+        ),
+        "{e}"
+    );
+    Ok(())
+}
+
+/// A code that reaches the group through `includes:` — an included group's
+/// own, or one an included group names, however deep — is not named again.
+#[test]
+fn naming_a_code_an_include_brings_is_rejected() -> TestResult {
+    let e = expect_error(
+        r#"
+enum BaseCode @errorGroup(codes: ["same"]) { gone }
+enum LockCode @errorGroup(includes: [BaseCode]) { locked }
+enum FolderCode @errorGroup(includes: [LockCode], codes: ["same", "locked", "gone", "x"]) {
+  kind_conflict
+}
+"#,
+    )?;
+    for (code, from) in [
+        ("same", "BaseCode"),
+        ("locked", "LockCode"),
+        ("gone", "BaseCode"),
+    ] {
+        let refusal = format!(
+            "<memory>:16:1: enum `FolderCode`: @errorGroup(codes:) names `{code}`, which reaches \
+             it already through `includes:`, from `{from}`"
+        );
+        assert!(e.contains(&refusal), "{refusal}\n{e}");
+    }
+    assert!(
+        !e.contains("`x`"),
+        "a code reaching it no other way is held: {e}"
+    );
+    Ok(())
+}
+
+#[test]
+fn naming_a_code_twice_is_rejected() -> TestResult {
+    let e = expect_error(r#"enum LockCode @errorGroup(codes: ["same", "same"]) { locked }"#)?;
+    assert!(
+        e.contains("<memory>:13:1: enum `LockCode`: @errorGroup(codes:) names `same` twice"),
+        "{e}"
+    );
+    Ok(())
+}
+
+#[test]
+fn naming_internal_error_is_rejected() -> TestResult {
+    let e = expect_error(r#"enum LockCode @errorGroup(codes: ["internal_error"]) { locked }"#)?;
+    assert!(
+        e.contains(
+            "<memory>:13:1: enum `LockCode`: @errorGroup(codes:) names `internal_error`, which \
+             every group holds already, as the code it answers for one it lacks"
+        ),
+        "{e}"
+    );
+    assert_eq!(e.matches("internal_error").count(), 1, "reported once: {e}");
+    Ok(())
+}
+
+#[test]
+fn named_codes_written_bare_are_rejected() -> TestResult {
+    let e = expect_error("enum LockCode @errorGroup(codes: [same]) { locked }")?;
+    assert!(
+        e.contains(
+            "enum `LockCode`: @errorGroup(codes:) must be a list of `ErrorCode` codes written \
+             as strings"
         ),
         "{e}"
     );

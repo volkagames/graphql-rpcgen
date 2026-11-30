@@ -87,8 +87,9 @@ pub struct InputObjectType {
 pub struct EnumType {
     pub name: String,
     pub description: Option<String>,
-    /// Every value. For an error group, its codes flattened: its own, then
-    /// those of the groups it includes, then the registry's `internal_error`.
+    /// Every value. For an error group, its codes flattened: its own and the
+    /// registry codes it names in `codes:`, then those of the groups it
+    /// includes, then the registry's `internal_error`.
     pub values: Vec<EnumValue>,
     /// Set by `@errorGroup`: the enum is one area's table of error codes.
     pub error_group: Option<ErrorGroup>,
@@ -106,7 +107,8 @@ impl EnumType {
     }
 }
 
-/// What `@errorGroup(includes:)` declares beside the enum's values.
+/// What `@errorGroup(includes:)` declares beside the enum's values. The codes
+/// `codes:` names are in the values already.
 #[derive(Debug, Clone, Default)]
 pub struct ErrorGroup {
     /// Every group it includes, directly or through another, in the order a

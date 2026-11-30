@@ -37,6 +37,26 @@ hold the exact migration steps; this file holds the motivation. Releases before
     named `<Area>Code` or marked as an access set, `@errorGroup` without or on
     `ErrorCode`, a type spelt like `<Area>Failure`, `@throws(groups:)` naming a
     non-group, and `@message` off an error code or without a string.
+- **`@errorGroup(codes:)`: a group holds registry codes by name.** Some codes
+  are answered by many areas (`invalid_body`, `not_found`, `conflict`). With
+  a code declared in `ErrorCode` or in exactly one group, a group needing a
+  shared code had to own it, taking it from every other area, or leave its
+  operations to the runtime `.narrow()`, which answers a code the set lacks
+  with `internal_error` at run time. Now the code stays declared once, in
+  `ErrorCode`, and any number of groups name it:
+  `enum FolderCode @errorGroup(includes: [AccessCode], codes: ["not_found", "conflict"])`.
+  - A named code is a value of `<Area>Code` with the registry's message and
+    wire name, and converts as the group's own codes do: through `includes:`,
+    into `ErrorCode` and the flat `ApiError<ErrorCode>`, and into an
+    operation's set, whose `From<<Area>Failure>` now needs the named codes
+    among the operation's codes too. `ErrorCode` lists it once; TypeScript,
+    zod and OpenAPI carry it with the group's other codes.
+  - Refused, each at the group's declaration: `codes:` not a list of
+    strings, a code named twice, `internal_error` (every group holds it), a
+    code `ErrorCode` does not declare, the group's own code, another group's
+    own code (it comes with that group, by `includes:`), and a code an
+    included group brings already.
+  - The refusal of a code declared twice now points at `codes:`.
 - An API declaring a group needs `treat`'s `tracked` feature where its types
   compile, and so a nightly toolchain. A `?` from an included group's failure
   into the including group's, or from a group's failure into `Failure`,

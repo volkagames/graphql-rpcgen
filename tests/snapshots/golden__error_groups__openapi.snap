@@ -27,7 +27,7 @@ expression: output
           "Folders"
         ],
         "summary": "Folders.lock",
-        "description": "Locks a path: the access group, and `locked` listed — which covers the lock group too.",
+        "description": "Locks a path: the access group, and `locked` and `conflict` listed — which cover the lock group too.",
         "x-rpc-kind": "mutation",
         "requestBody": {
           "required": true,
@@ -84,6 +84,7 @@ expression: output
                               "code": {
                                 "enum": [
                                   "locked",
+                                  "conflict",
                                   "not_found",
                                   "forbidden",
                                   "read_only_storage",
@@ -176,11 +177,12 @@ expression: output
                                   "symlink_refused",
                                   "not_supported",
                                   "folder.path-too-deep",
+                                  "invalid_body",
                                   "forbidden",
                                   "read_only_storage",
                                   "storage_unavailable",
                                   "locked",
-                                  "invalid_body",
+                                  "conflict",
                                   "internal_error"
                                 ]
                               }
@@ -284,6 +286,90 @@ expression: output
           }
         }
       }
+    },
+    "/rpc/folders/unlock": {
+      "post": {
+        "operationId": "folders_unlock",
+        "tags": [
+          "Folders"
+        ],
+        "summary": "Folders.unlock",
+        "description": "Unlocks a path: `locked` listed, not the `conflict` the lock group names, which covers no group.",
+        "x-rpc-kind": "mutation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success carries `data`; failure carries `errors[]`. The status line is always 200 — read `errors[]`, or the `x-rpc-status` header.",
+            "headers": {
+              "x-rpc-status": {
+                "$ref": "#/components/headers/x-rpc-status"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "Success",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Folder"
+                        },
+                        "meta": {
+                          "type": "object",
+                          "description": "Free-form response metadata."
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    },
+                    {
+                      "title": "Failure",
+                      "type": "object",
+                      "properties": {
+                        "errors": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "allOf": [
+                              {
+                                "$ref": "#/components/schemas/RpcErrorItem"
+                              }
+                            ],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "locked",
+                                  "invalid_body",
+                                  "internal_error"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "errors"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -305,6 +391,7 @@ expression: output
           "invalid_body",
           "internal_error",
           "not_found",
+          "conflict",
           "forbidden",
           "read_only_storage",
           "storage_unavailable",
@@ -336,17 +423,21 @@ expression: output
           "symlink_refused",
           "not_supported",
           "folder.path-too-deep",
+          "invalid_body",
           "forbidden",
           "read_only_storage",
           "storage_unavailable",
           "locked",
+          "conflict",
           "internal_error"
         ]
       },
       "LockCode": {
+        "description": "Taking a lock: its own refusal, and the registry's shared `conflict`.",
         "type": "string",
         "enum": [
           "locked",
+          "conflict",
           "internal_error"
         ]
       },

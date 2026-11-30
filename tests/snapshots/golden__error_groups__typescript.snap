@@ -9,16 +9,17 @@ expression: output
 export type AccessCode = 'forbidden' | 'read_only_storage' | 'storage_unavailable' | 'internal_error'
 
 /** Every code the API can answer with; each group's own codes join it. */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'not_found' | 'forbidden' | 'read_only_storage' | 'storage_unavailable' | 'kind_conflict' | 'name_refused' | 'symlink_refused' | 'not_supported' | 'folder.path-too-deep' | 'locked'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'not_found' | 'conflict' | 'forbidden' | 'read_only_storage' | 'storage_unavailable' | 'kind_conflict' | 'name_refused' | 'symlink_refused' | 'not_supported' | 'folder.path-too-deep' | 'locked'
 
 export interface Folder {
   path: string
 }
 
 /** Making and changing folders. */
-export type FolderCode = 'kind_conflict' | 'name_refused' | 'symlink_refused' | 'not_supported' | 'folder.path-too-deep' | 'forbidden' | 'read_only_storage' | 'storage_unavailable' | 'locked' | 'internal_error'
+export type FolderCode = 'kind_conflict' | 'name_refused' | 'symlink_refused' | 'not_supported' | 'folder.path-too-deep' | 'invalid_body' | 'forbidden' | 'read_only_storage' | 'storage_unavailable' | 'locked' | 'conflict' | 'internal_error'
 
-export type LockCode = 'locked' | 'internal_error'
+/** Taking a lock: its own refusal, and the registry's shared `conflict`. */
+export type LockCode = 'locked' | 'conflict' | 'internal_error'
 
 export interface PathInput {
   path: string
@@ -693,7 +694,7 @@ function syntheticError(status: number): RpcErrorItem {
 
 export function createFoldersOperations(client: RpcClient) {
   return {
-    /** Locks a path: the access group, and `locked` listed — which covers the lock group too. */
+    /** Locks a path: the access group, and `locked` and `conflict` listed — which cover the lock group too. */
     lock: (input: PathInput, options?: RpcCallOptions): globalThis.Promise<Folder> =>
       client.call<Folder>('/rpc/folders/lock', input, options),
     /** Makes a folder: every code of the folder group, its includes' among them. */
@@ -702,6 +703,9 @@ export function createFoldersOperations(client: RpcClient) {
     /** Reads a folder: one access code listed, which covers no group. */
     stat: (input: PathInput, options?: RpcCallOptions): globalThis.Promise<Folder> =>
       client.call<Folder>('/rpc/folders/stat', input, options),
+    /** Unlocks a path: `locked` listed, not the `conflict` the lock group names, which covers no group. */
+    unlock: (input: PathInput, options?: RpcCallOptions): globalThis.Promise<Folder> =>
+      client.call<Folder>('/rpc/folders/unlock', input, options),
   }
 }
 
@@ -732,6 +736,7 @@ export function createApi(client: RpcClient) {
       lock: (input: PathInput) => queryKey('folders', 'lock', input),
       mkdir: (input: PathInput) => queryKey('folders', 'mkdir', input),
       stat: (input: PathInput) => queryKey('folders', 'stat', input),
+      unlock: (input: PathInput) => queryKey('folders', 'unlock', input),
     },
   }
   return {
@@ -760,6 +765,14 @@ export function createApi(client: RpcClient) {
           queryFn: ({ signal }) => ops.folders.stat(input, { signal }),
         }),
       },
+      unlock: {
+        call: ops.folders.unlock,
+        queryKey: keys.folders.unlock,
+        mutationOptions: (): MutationOptionsResult<PathInput, Folder> => ({
+          mutationKey: ['folders', 'unlock'],
+          mutationFn: (input: PathInput) => ops.folders.unlock(input),
+        }),
+      },
     },
   }
 }
@@ -772,5 +785,6 @@ export const operationKeys = {
     lock: ['folders', 'lock'] as const,
     mkdir: ['folders', 'mkdir'] as const,
     stat: ['folders', 'stat'] as const,
+    unlock: ['folders', 'unlock'] as const,
   },
 } as const
