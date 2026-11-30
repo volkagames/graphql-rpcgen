@@ -10,7 +10,7 @@ repository = "https://github.com/volkagames/graphql-rpcgen"
 version = "0.17.0"
 
 [dependencies]
-erris = "3"
+erris = "4"
 graphql-parser = "0.4"
 mustache = "0.9.0"
 regex = "1"
@@ -46,7 +46,7 @@ error_set = "0.9"
 # with it.
 insta = "1.49"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
-treat = { version = "0.27", features = [
+treat = { version = "0.28", features = [
     "rpc-client",
     "rpc-server",
     "rpc-status-header",

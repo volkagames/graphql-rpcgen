@@ -273,9 +273,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "erris"
-version = "3.4.1"
+version = "4.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef9ee4c46c12cdf15ef6f08974486daac07d9cbff2e683560235943cfa01407e"
+checksum = "e7647dd2f56c212bf92a8fff445e12f66806427704c7d34b73200ae32db24488"
 dependencies = [
  "axum-core",
  "erris-meta",
@@ -1404,9 +1404,9 @@ dependencies = [
 
 [[package]]
 name = "treat"
-version = "0.27.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "542cd1cc29ea023596c1be4429d44f66e64e67100eaa7f29475e72ce137246bf"
+checksum = "c2f7e3c941f05fc2bda934a4cbb9372e74122ab59efc64606ebac13bca726b61"
 dependencies = [
  "treat-core",
  "treat-derive",
@@ -1415,9 +1415,9 @@ dependencies = [
 
 [[package]]
 name = "treat-core"
-version = "0.27.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abcfb9638b4ae413f97da31a59486089514b8b1c032f43a0f9c2b23784879a60"
+checksum = "d31b8c8f7da13818c28f8f43542b557d76c139428523bc35963d6261d2765c3d"
 dependencies = [
  "axum",
  "cfg_block",
@@ -1431,9 +1431,9 @@ dependencies = [
 
 [[package]]
 name = "treat-derive"
-version = "0.27.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4b87cc94df6ac28b10c2624bf4ffbc36135d95db131c40f65f5d39d23bb8911"
+checksum = "45ba6f157a6ad9ec36bcae1ec8b1de953093f8ad6e3d070ceedeff9c0fa1f4cf"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1443,9 +1443,9 @@ dependencies = [
 
 [[package]]
 name = "treat-rpc"
-version = "0.27.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08061caf068ca8f9cd646a26f1da115ee2927d16dc11d8c4282f67ddf388c3c6"
+checksum = "b80d0517bb60eb8598e9435f3aeb7da9c2878c25a674863e005c8d6d44a6a0e3"
 dependencies = [
  "axum",
  "bytes",

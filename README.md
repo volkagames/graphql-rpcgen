@@ -271,7 +271,7 @@ included: keep that dependency, with its features, rather than dropping it.
 
 ```toml
 # A server, and a client of another service over https.
-treat = { version = "0.27", features = ["rpc-server", "rpc-client-rustls", "rpc-stream", "rpc-status-header"] }
+treat = { version = "0.28", features = ["rpc-server", "rpc-client-rustls", "rpc-stream", "rpc-status-header"] }
 ```
 
 Those are the features the generated code needs to *compile*. The OpenAPI
@@ -288,7 +288,7 @@ in its subscriber; with the feature alone the trace is printed empty, and
 nothing warns about it:
 
 ```toml
-treat = { version = "0.27", features = ["rpc-server", "rpc-status-header", "spantrace"] }
+treat = { version = "0.28", features = ["rpc-server", "rpc-status-header", "spantrace"] }
 tracing-error = "0.2"
 ```
 

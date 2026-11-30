@@ -80,6 +80,13 @@ pub fn make(path: &str) -> treat::erris::Result<Folder, FolderFailure> {
     Ok(Folder { path: path.to_string() })
 }
 
+/// Making a folder the caller may reach: the access area's failure crosses
+/// into the folder area's with a plain `?`.
+pub fn make_reachable(path: &str) -> treat::erris::Result<Folder, FolderFailure> {
+    reach(path)?;
+    make(path)
+}
+
 /// Taking a lock: `held` is locked.
 pub fn take_lock(path: &str) -> treat::erris::Result<(), LockFailure> {
     if path == "held" {
@@ -204,6 +211,24 @@ fn an_included_failure_keeps_everything_but_its_code() -> TestResult {
         return Err("`held` is locked".into());
     };
     assert_eq!(FolderFailure::from(lock).code(), FolderCode::locked);
+    Ok(())
+}
+
+#[test]
+fn a_question_mark_carries_an_included_failure_into_the_including_group() -> TestResult {
+    let Err(access) = area::reach("secret").into_std() else {
+        return Err("`secret` is refused".into());
+    };
+    let Err(folder) = area::make_reachable("secret").into_std() else {
+        return Err("`secret` is refused".into());
+    };
+    assert_eq!(folder.code(), FolderCode::forbidden);
+    assert_eq!(
+        folder.error().hops().len(),
+        access.error().hops().len() + 1,
+        "the `?` across the groups records its hop"
+    );
+    assert!(cause(&folder).contains("disk gone"), "{}", cause(&folder));
     Ok(())
 }
 

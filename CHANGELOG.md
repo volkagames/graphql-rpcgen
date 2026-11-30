@@ -38,9 +38,16 @@ hold the exact migration steps; this file holds the motivation. Releases before
     `ErrorCode`, a type spelt like `<Area>Failure`, `@throws(groups:)` naming a
     non-group, and `@message` off an error code or without a string.
 - An API declaring a group needs `treat`'s `tracked` feature where its types
-  compile, and so a nightly toolchain. A `?` from one group's
-  `erris::Result` into another's waits for erris to convert between tracked
-  errors through `From`; the conversions are generated for it.
+  compile, and so a nightly toolchain. A `?` from an included group's
+  `erris::Result` into the including group's converts through the generated
+  `From` and records its hop (erris 4).
+
+### Changed
+- **The generated Rust needs treat 0.28** (erris 4). Under erris 4 a
+  `Report`'s `?` goes only into a `Report`: code that relied on 3.4.2 turning
+  a report into a typed error with `?` names the code at the failing step
+  instead (`.wrap_api_code(<Area>Code::x)?`). The generated failure types are
+  already `std::error::Error`, as erris 4 asks of a tracked error.
 
 ## 0.16.0 — 2026-11-25
 
