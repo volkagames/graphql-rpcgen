@@ -2808,6 +2808,47 @@ enum FolderCode @errorGroup(includes: [LockCode], codes: ["same", "locked", "gon
     Ok(())
 }
 
+/// Two included groups naming one registry code is a diamond, not a clash:
+/// the including group holds the code once. Mutation: the de-duplication of
+/// the flattened values dropped.
+#[test]
+fn two_includes_naming_one_code_bring_it_once() -> TestResult {
+    let api = compile(
+        r#"
+enum AccessCode @errorGroup(codes: ["same"]) { forbidden }
+enum LockCode @errorGroup(codes: ["same"]) { locked }
+enum FolderCode @errorGroup(includes: [AccessCode, LockCode]) { kind_conflict }
+"#,
+    )?;
+    let ApiType::Enum(e) = api.find_type("FolderCode").ok_or("enum exists")? else {
+        return Err("`FolderCode` is an enum".into());
+    };
+    let same = e.values.iter().filter(|v| v.name == "same").count();
+    assert_eq!(same, 1, "{:?}", e.values);
+    Ok(())
+}
+
+/// A name refused as no registry code is refused for what it is in every
+/// group naming it, never as one arriving through an include. Mutation: the
+/// refused name counted as an included group's code.
+#[test]
+fn a_name_no_registry_code_is_refused_as_such_where_it_is_included() -> TestResult {
+    let e = expect_error(
+        r#"
+enum LockCode @errorGroup(codes: ["nope"]) { locked }
+enum FolderCode @errorGroup(includes: [LockCode], codes: ["nope"]) { kind_conflict }
+"#,
+    )?;
+    for group in ["LockCode", "FolderCode"] {
+        let refusal = format!(
+            "enum `{group}`: @errorGroup(codes:) names `nope`, which is not a code of `ErrorCode`"
+        );
+        assert!(e.contains(&refusal), "{refusal}\n{e}");
+    }
+    assert!(!e.contains("reaches it already"), "{e}");
+    Ok(())
+}
+
 #[test]
 fn naming_a_code_twice_is_rejected() -> TestResult {
     let e = expect_error(r#"enum LockCode @errorGroup(codes: ["same", "same"]) { locked }"#)?;

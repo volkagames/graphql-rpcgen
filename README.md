@@ -1457,6 +1457,8 @@ type Folders @service {
 }
 ```
 
+`invalid_body` and `conflict` are codes `ErrorCode` declares; `FolderCode` holds them without owning them.
+
 | Rule | |
 | --- | --- |
 | A group's codes | its own values, the `ErrorCode` codes it names in `codes:`, the codes of every group it includes (transitively, each once), and `internal_error` |

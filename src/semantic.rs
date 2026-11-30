@@ -3180,9 +3180,12 @@ impl<'a> Analyzer<'a> {
             let owns = own
                 .get(group)
                 .is_some_and(|values| values.iter().any(|v| v.name == code));
-            let names = groups
-                .iter()
-                .any(|g| g.name == group && g.codes.iter().any(|c| c == code));
+            // A name refused as no registry code brings nothing, so it never
+            // answers for another group's refusal.
+            let names = registry.iter().any(|v| v.name == code)
+                && groups
+                    .iter()
+                    .any(|g| g.name == group && g.codes.iter().any(|c| c == code));
             owns || names
         };
         let mut named = BTreeMap::new();
